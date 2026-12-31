@@ -1,0 +1,11 @@
+/.env*
+!/.env.example
+/vendor/
+/.local/
+/bootstrap/cache/*
+!/bootstrap/cache/.gitignore
+/storage/logs/*
+!/storage/logs/.gitignore
+/storage/framework/cache/data/
+/storage/framework/sessions/
+/storage/framework/views/
