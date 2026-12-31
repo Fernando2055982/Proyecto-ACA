@@ -5,7 +5,9 @@ import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:taskflow_front/core/config/app_config.dart';
 import 'package:taskflow_front/core/config/theme_config.dart';
+import 'package:taskflow_front/core/cons/roles.dart';
 import 'package:taskflow_front/features/auth/presentación/providers/auth_provider.dart';
+import 'package:taskflow_front/features/tablero/presentación/pages/crear_tablero_page.dart';
 import 'package:taskflow_front/features/dashboard/data/datasources/tablero_remote_datasource.dart';
 import 'package:taskflow_front/features/dashboard/presentación/providers/dashboard_provider.dart';
 import 'package:taskflow_front/features/dashboard/widgets/tablero_card.dart';
@@ -13,6 +15,7 @@ import 'package:taskflow_front/features/tablero/presentación/pages/tablero_page
 import 'package:taskflow_front/features/empresas/presentación/pages/empresas_page.dart';
 import 'package:taskflow_front/features/usuarios/presentación/pages/usuarios_page.dart';
 import 'package:taskflow_front/features/notificaciones/presentación/pages/notificaciones_page.dart';
+import 'package:taskflow_front/features/reportes/presentación/pages/reportes_page.dart';
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key});
@@ -29,29 +32,34 @@ class _DashboardPageState extends State<DashboardPage> {
     return storage.read(key: 'auth_token');
   }
 
+  Future<void> _cargarEmpresas() async {
+    final auth = context.read<AuthProvider>();
+    if (auth.isSuperAdmin && auth.empresas.isEmpty) {
+      try {
+        final token = await _getToken();
+        final response = await http.get(
+          Uri.parse('${AppConfig.apiBaseUrl}/empresas'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+        ).timeout(AppConfig.requestTimeout);
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          final body = jsonDecode(response.body) as Map<String, dynamic>;
+          final data = body['data'] as Map<String, dynamic>;
+          final items = data['data'] as List<dynamic>? ?? [];
+          auth.setEmpresas(items.cast<Map<String, dynamic>>());
+        }
+      } catch (_) {}
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _cargarEmpresas();
       final auth = context.read<AuthProvider>();
-      if (auth.isSuperAdmin && auth.empresas.isEmpty) {
-        try {
-          final token = await _getToken();
-          final response = await http.get(
-            Uri.parse('${AppConfig.apiBaseUrl}/empresas'),
-            headers: {
-              'Authorization': 'Bearer $token',
-              'Content-Type': 'application/json',
-            },
-          ).timeout(AppConfig.requestTimeout);
-          if (response.statusCode >= 200 && response.statusCode < 300) {
-            final body = jsonDecode(response.body) as Map<String, dynamic>;
-            final data = body['data'] as Map<String, dynamic>;
-            final items = data['data'] as List<dynamic>? ?? [];
-            auth.setEmpresas(items.cast<Map<String, dynamic>>());
-          }
-        } catch (_) {}
-      }
       if (auth.empresaId != null) {
         EmpresaContext.empresaId = auth.empresaId;
       } else if (auth.empresas.isNotEmpty) {
@@ -66,46 +74,63 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final rol = auth.usuario?.rol ?? '';
+    final esSuper = Roles.esSuperAdmin(rol);
+    final esAdmin = Roles.esAdmin(rol);
 
-    final pages = [
-      _TablerosTab(),
-      const EmpresasPage(),
-      const UsuariosPage(),
-      const NotificacionesPage(),
+    final pages = <Widget>[_TablerosTab()];
+    final destinations = <Widget>[
+      const NavigationDestination(
+        icon: Icon(Icons.dashboard_outlined),
+        selectedIcon: Icon(Icons.dashboard),
+        label: 'Tableros',
+      ),
     ];
+
+    if (esSuper) {
+      pages.add(const EmpresasPage());
+      destinations.add(const NavigationDestination(
+        icon: Icon(Icons.business_outlined),
+        selectedIcon: Icon(Icons.business),
+        label: 'Empresas',
+      ));
+    }
+    if (esSuper || esAdmin) {
+      pages.add(const UsuariosPage());
+      destinations.add(const NavigationDestination(
+        icon: Icon(Icons.people_outlined),
+        selectedIcon: Icon(Icons.people),
+        label: 'Usuarios',
+      ));
+      pages.add(const ReportesPage());
+      destinations.add(const NavigationDestination(
+        icon: Icon(Icons.bar_chart_outlined),
+        selectedIcon: Icon(Icons.bar_chart),
+        label: 'Reportes',
+      ));
+      pages.add(const NotificacionesPage());
+      destinations.add(const NavigationDestination(
+        icon: Icon(Icons.notifications_outlined),
+        selectedIcon: Icon(Icons.notifications),
+        label: 'Notif.',
+      ));
+    }
+
+    final index = _selectedIndex >= pages.length ? 0 : _selectedIndex;
 
     return Scaffold(
       body: SafeArea(
-        child: pages[_selectedIndex],
+        child: pages[index],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: (index) => setState(() => _selectedIndex = index),
-        backgroundColor: ThemeConfig.bgSurface,
-        indicatorColor: ThemeConfig.primary.withValues(alpha: 0.2),
-        destinations: [
-          const NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard),
-            label: 'Tableros',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.business_outlined),
-            selectedIcon: Icon(Icons.business),
-            label: 'Empresas',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.people_outlined),
-            selectedIcon: Icon(Icons.people),
-            label: 'Usuarios',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.notifications_outlined),
-            selectedIcon: Icon(Icons.notifications),
-            label: 'Notif.',
-          ),
-        ],
-      ),
+      bottomNavigationBar: destinations.length <= 1
+          ? null
+          : NavigationBar(
+              selectedIndex: index,
+              onDestinationSelected: (i) => setState(() => _selectedIndex = i),
+              backgroundColor: ThemeConfig.bgSurface,
+              indicatorColor: ThemeConfig.primary.withValues(alpha: 0.2),
+              destinations: destinations,
+            ),
     );
   }
 }
@@ -166,6 +191,41 @@ class _TablerosTab extends StatelessWidget {
             ],
           ),
         ),
+        // Empresa selector for superadmin
+        if (auth.isSuperAdmin && auth.empresas.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                color: ThemeConfig.bgSurface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: ThemeConfig.textTertiary),
+              ),
+              child: DropdownButton<String>(
+                value: auth.empresaId,
+                isExpanded: true,
+                underline: const SizedBox.shrink(),
+                icon: const Icon(Icons.business, color: ThemeConfig.textSecondary),
+                items: auth.empresas.map((e) {
+                  return DropdownMenuItem<String>(
+                    value: e['id'] as String?,
+                    child: Text(
+                      e['nombre'] as String? ?? '',
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  );
+                }).toList(),
+                onChanged: (id) {
+                  if (id != null) {
+                    auth.setEmpresaId(id);
+                    EmpresaContext.empresaId = id;
+                    context.read<DashboardProvider>().cargar();
+                  }
+                },
+              ),
+            ),
+          ),
         const SizedBox(height: 24),
         // Section title
         Padding(
@@ -180,6 +240,22 @@ class _TablerosTab extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+              if (auth.usuario != null && Roles.puedeCrearTablero(auth.usuario!.rol))
+                IconButton(
+                  icon: const Icon(Icons.add),
+                  tooltip: 'Nuevo tablero',
+                  onPressed: () async {
+                    final creado = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const CrearTableroPage(),
+                      ),
+                    );
+                    if (creado == true && context.mounted) {
+                      context.read<DashboardProvider>().cargar();
+                    }
+                  },
+                ),
               Text(
                 '${context.watch<DashboardProvider>().tableros.length} tableros',
                 style: Theme.of(context).textTheme.bodySmall,

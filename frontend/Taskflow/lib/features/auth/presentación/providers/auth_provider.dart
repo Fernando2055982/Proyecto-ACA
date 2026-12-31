@@ -76,6 +76,11 @@ class AuthProvider extends ChangeNotifier {
       final result = await obtenerSesionUseCase();
       if (result.ok && result.usuario != null) {
         _usuario = result.usuario;
+        _empresas = result.empresas;
+        if (result.empresas.isNotEmpty && _empresaId == null) {
+          _empresaId = result.empresas.first['id'] as String?;
+          EmpresaContext.empresaId = _empresaId;
+        }
       }
     } catch (_) {
       _usuario = null;

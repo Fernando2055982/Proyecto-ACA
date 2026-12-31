@@ -26,7 +26,7 @@ class ObtenerSesionUseCase {
     final result = await repository.getSession();
     if (result.ok) {
       if (result.data != null) {
-        return AuthResult.ok(result.data!);
+        return AuthResult.ok(result.data!, empresas: (repository as AuthRepositoryImpl).empresas);
       }
       return AuthResult.error('Sin sesión activa');
     }

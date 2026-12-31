@@ -1,11 +1,15 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:taskflow_front/core/config/app_config.dart';
+import 'package:taskflow_front/core/cons/roles.dart';
 import 'package:taskflow_front/core/models/entidades.dart';
-import 'package:taskflow_front/core/models/respuesta.dart';
 import 'package:taskflow_front/features/auth/presentación/providers/auth_provider.dart';
 import 'package:taskflow_front/features/dashboard/data/datasources/tablero_remote_datasource.dart';
 import 'package:taskflow_front/features/dashboard/data/models/dashboard_models.dart';
+import 'package:taskflow_front/features/tareas/data/datasources/tarea_remote_datasource.dart';
+import 'package:taskflow_front/features/tareas/presentación/pages/tarea_detalle_page.dart';
 import 'package:provider/provider.dart';
 
 class TableroPage extends StatefulWidget {
@@ -22,9 +26,13 @@ class _TableroPageState extends State<TableroPage> {
     client: http.Client(),
     storage: const FlutterSecureStorage(),
   );
+  final _tareaRemote = TareaRemoteDataSource(
+    client: http.Client(),
+    storage: const FlutterSecureStorage(),
+  );
 
   List<EstadoEntity> _estados = [];
-  List<TareaEntity> _tareas = [];
+  List<TareaCompletaEntity> _tareas = [];
   String _tableroNombre = '';
   bool _cargando = true;
   String? _error;
@@ -41,17 +49,14 @@ class _TableroPageState extends State<TableroPage> {
       _error = null;
     });
     try {
-      // Get boards to find this tablero's estados
       final boards = await _remote.listar();
       final board = boards.firstWhere((b) => b.id == widget.tableroId, orElse: () => boards.first);
       _tableroNombre = board.nombre;
 
-      // Get tasks for this tablero
-      final tareas = await _remote.tareas(widget.tableroId);
-
+      final modelos = await _remote.tareas(widget.tableroId);
       setState(() {
         _estados = board.estados.map((e) => e.toEntity()).toList();
-        _tareas = tareas.map((t) => t.toEntity()).toList();
+        _tareas = modelos.map((m) => m.toEntityCompleto()).toList();
         _cargando = false;
       });
     } catch (e) {
@@ -62,19 +67,105 @@ class _TableroPageState extends State<TableroPage> {
     }
   }
 
-  List<TareaEntity> _tareasPorEstado(String estadoId) {
+  List<TareaCompletaEntity> _tareasPorEstado(String estadoId) {
     return _tareas.where((t) => t.estadoId == estadoId).toList();
+  }
+
+  Future<void> _crearTarea() async {
+    final tituloCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    String prioridadSeleccionada = 'MEDIUM';
+
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Nueva tarea'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: tituloCtrl,
+                  decoration: const InputDecoration(labelText: 'Título'),
+                  autofocus: true,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: descCtrl,
+                  decoration: const InputDecoration(labelText: 'Descripción'),
+                  maxLines: 2,
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: prioridadSeleccionada,
+                  decoration: const InputDecoration(labelText: 'Prioridad'),
+                  items: const [
+                    DropdownMenuItem(value: 'LOW', child: Text('Baja')),
+                    DropdownMenuItem(value: 'MEDIUM', child: Text('Media')),
+                    DropdownMenuItem(value: 'HIGH', child: Text('Alta')),
+                    DropdownMenuItem(value: 'URGENT', child: Text('Urgente')),
+                  ],
+                  onChanged: (v) => setState(() => prioridadSeleccionada = v!),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Crear')),
+          ],
+        ),
+      ),
+    );
+
+    if (result != true) return;
+    if (tituloCtrl.text.trim().isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('El título es obligatorio')),
+        );
+      }
+      return;
+    }
+
+    setState(() { _cargando = true; _error = null; });
+    try {
+      await _tareaRemote.crearTarea(
+        tableroId: widget.tableroId,
+        titulo: tituloCtrl.text.trim(),
+        descripcion: descCtrl.text.trim().isEmpty ? null : descCtrl.text.trim(),
+        prioridad: prioridadSeleccionada,
+      );
+      _cargar();
+    } catch (e) {
+      setState(() {
+        _error = e.toString();
+        _cargando = false;
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final puedeCrear = auth.usuario != null && (Roles.puedeCrearTablero(auth.usuario!.rol));
+
     return Scaffold(
       appBar: AppBar(
         title: Text(_tableroNombre.isNotEmpty ? _tableroNombre : 'Tablero Kanban'),
         actions: [
           IconButton(icon: const Icon(Icons.refresh), onPressed: _cargar),
+          if (puedeCrear) IconButton(icon: const Icon(Icons.add_task), onPressed: _crearTarea),
         ],
       ),
+      floatingActionButton: puedeCrear
+          ? FloatingActionButton.extended(
+              onPressed: _crearTarea,
+              label: const Text('Nueva tarea'),
+              icon: const Icon(Icons.add),
+            )
+          : null,
       body: _cargando
           ? const Center(child: CircularProgressIndicator())
           : _error != null
@@ -97,7 +188,7 @@ class _TableroPageState extends State<TableroPage> {
                       itemBuilder: (_, i) {
                         final estado = _estados[i];
                         final tareas = _tareasPorEstado(estado.id);
-                        return _KanbanColumn(estado: estado, tareas: tareas);
+                        return _KanbanColumn(estado: estado, tareas: tareas, onChanged: _cargar);
                       },
                     ),
     );
@@ -106,9 +197,10 @@ class _TableroPageState extends State<TableroPage> {
 
 class _KanbanColumn extends StatelessWidget {
   final EstadoEntity estado;
-  final List<TareaEntity> tareas;
+  final List<TareaCompletaEntity> tareas;
+  final VoidCallback onChanged;
 
-  const _KanbanColumn({required this.estado, required this.tareas});
+  const _KanbanColumn({required this.estado, required this.tareas, required this.onChanged});
 
   Color _colorForTipo(String tipo) {
     switch (tipo) {
@@ -182,7 +274,7 @@ class _KanbanColumn extends StatelessWidget {
               itemCount: tareas.length,
               itemBuilder: (_, i) {
                 final t = tareas[i];
-                return _TareaCard(tarea: t);
+                return _TareaCard(tarea: t, onChanged: onChanged);
               },
             ),
           ),
@@ -193,9 +285,10 @@ class _KanbanColumn extends StatelessWidget {
 }
 
 class _TareaCard extends StatelessWidget {
-  final TareaEntity tarea;
+  final TareaCompletaEntity tarea;
+  final VoidCallback onChanged;
 
-  const _TareaCard({required this.tarea});
+  const _TareaCard({required this.tarea, required this.onChanged});
 
   Color _prioridadColor(int p) {
     switch (p) {
@@ -215,54 +308,35 @@ class _TareaCard extends StatelessWidget {
     return Card(
       color: const Color(0xFF0F172A),
       margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: _prioridadColor(tarea.prioridad),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    tarea.titulo,
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ],
-            ),
-            if (tarea.descripcion != null && tarea.descripcion!.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
+      child: ListTile(
+        contentPadding: const EdgeInsets.all(12),
+        leading: Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: _prioridadColor(tarea.prioridad), shape: BoxShape.circle),
+        ),
+        title: Text(
+          tarea.titulo,
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+        ),
+        subtitle: tarea.descripcion != null && tarea.descripcion!.isNotEmpty
+            ? Text(
                 tarea.descripcion!,
                 style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
-                maxLines: 2,
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-              ),
-            ],
-            if (tarea.fechaLimite != null) ...[
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  const Icon(Icons.calendar_today, size: 12, color: Color(0xFF64748B)),
-                  const SizedBox(width: 4),
-                  Text(
-                    '${tarea.fechaLimite!.day}/${tarea.fechaLimite!.month}/${tarea.fechaLimite!.year}',
-                    style: const TextStyle(color: Color(0xFF64748B), fontSize: 11),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
+              )
+            : null,
+        trailing: const Icon(Icons.chevron_right, color: Color(0xFF64748B)),
+        onTap: () async {
+          final changed = await Navigator.push<bool>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => TareaDetallePage(tableroId: tarea.tableroId, tarea: tarea),
+            ),
+          );
+          if (changed == true) onChanged();
+        },
       ),
     );
   }

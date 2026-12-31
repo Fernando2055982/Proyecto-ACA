@@ -127,6 +127,47 @@ class TareaModel {
         creadoEn: creadoEn,
         actualizadoEn: actualizadoEn,
       );
+
+  TareaCompletaEntity toEntityCompleto() => TareaCompletaEntity(
+        id: id,
+        tableroId: tableroId,
+        estadoId: estadoId,
+        titulo: titulo,
+        descripcion: descripcion,
+        prioridad: _prioridadToInt(prioridad),
+        fechaInicio: fechaInicio,
+        fechaLimite: fechaLimite,
+        suspendida: false,
+        minutosSuspendidaTotal: 0,
+        camposPersonalizados: {},
+        creadoEn: creadoEn,
+        actualizadoEn: actualizadoEn,
+        responsables: [],
+        comentarios: [],
+      );
+}
+
+class TareaCompletaEntity extends TareaEntity {
+  final List<String> responsables;
+  final List<Map<String, dynamic>> comentarios;
+
+  TareaCompletaEntity({
+    required super.id,
+    required super.tableroId,
+    required super.estadoId,
+    required super.titulo,
+    super.descripcion,
+    required super.prioridad,
+    super.fechaInicio,
+    super.fechaLimite,
+    required super.suspendida,
+    required super.minutosSuspendidaTotal,
+    required super.camposPersonalizados,
+    required super.creadoEn,
+    required super.actualizadoEn,
+    this.responsables = const [],
+    this.comentarios = const [],
+  });
 }
 
 int _prioridadToInt(String p) {

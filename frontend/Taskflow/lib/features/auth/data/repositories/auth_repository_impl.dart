@@ -49,6 +49,7 @@ class AuthRepositoryImpl implements AuthRepository {
     if (token == null) return ApiResponse.ok(null);
     try {
       final usuario = await remote.me(token);
+      empresas = usuario.empresas;
       return ApiResponse.ok(usuario.toEntity());
     } catch (e) {
       await remote.deleteToken();
