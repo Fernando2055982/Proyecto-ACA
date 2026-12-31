@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 import 'package:taskflow_front/core/cons/app_constants.dart';
 import 'package:taskflow_front/features/auth/presentación/pages/login_page.dart';
+import 'package:taskflow_front/features/auth/presentación/providers/auth_provider.dart';
 import 'package:taskflow_front/features/dashboard/presentación/pages/dashboard_page.dart';
 import 'package:taskflow_front/features/dashboard/presentación/pages/home_page.dart';
 import 'package:taskflow_front/features/tablero/presentación/pages/tablero_page.dart';
@@ -11,15 +12,16 @@ import 'package:taskflow_front/features/notificaciones/presentación/pages/notif
 class AppRouter {
   AppRouter._();
 
-  static GoRouter router({required bool isAuthenticated}) {
+  static GoRouter router({required AuthProvider auth}) {
     return GoRouter(
+      refreshListenable: auth,
       initialLocation: AppConstants.routeInitial,
       redirect: (context, state) {
         final loggingIn = state.matchedLocation == AppConstants.routeLogin;
-        if (!loggingIn && !isAuthenticated) {
+        if (!loggingIn && !auth.isAuthenticated) {
           return AppConstants.routeLogin;
         }
-        if (loggingIn && isAuthenticated) {
+        if (loggingIn && auth.isAuthenticated) {
           return AppConstants.routeDashboard;
         }
         return null;
@@ -43,9 +45,9 @@ class AppRouter {
         GoRoute(
           path: AppConstants.routeDashboard + '/:tableroId',
           name: 'tablero',
-          builder: (context, state) => TableroPage(
-            tableroId: state.pathParameters['tableroId']!,
-          ),
+          builder:
+              (context, state) =>
+                  TableroPage(tableroId: state.pathParameters['tableroId']!),
         ),
         GoRoute(
           path: '/usuarios',

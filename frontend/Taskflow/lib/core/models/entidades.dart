@@ -4,6 +4,7 @@ class UsuarioEntity {
   final String nombre;
   final String rol;
   final bool activo;
+  final List<({String id, String nombre, String rol})> empresas;
 
   const UsuarioEntity({
     required this.id,
@@ -11,6 +12,7 @@ class UsuarioEntity {
     required this.nombre,
     required this.rol,
     required this.activo,
+    this.empresas = const [],
   });
 }
 
