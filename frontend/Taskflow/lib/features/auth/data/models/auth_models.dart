@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:taskflow_front/core/models/entidades.dart';
 
 class UsuarioModel {
@@ -6,7 +7,8 @@ class UsuarioModel {
   final String nombre;
   final String rol;
   final bool activo;
-  final List<({String id, String nombre, String rol})> empresas;
+  final bool superadmin;
+  final List<Map<String, dynamic>> empresas;
 
   const UsuarioModel({
     required this.id,
@@ -14,48 +16,41 @@ class UsuarioModel {
     required this.nombre,
     required this.rol,
     required this.activo,
+    this.superadmin = false,
     this.empresas = const [],
   });
 
-  factory UsuarioModel.fromJson(Map<String, dynamic> json) => UsuarioModel(
-    id: json['id'] as String,
-    email: json['email'] as String,
-    nombre: json['nombre'] as String,
-    rol:
-        json['superadmin'] == true
-            ? 'super_admin'
-            : (json['empresas'] as List).any((e) => e['rol'] == 'ADMIN_EMPRESA')
-            ? 'admin'
-            : 'colaborador',
-    activo: json['activo'] as bool? ?? true,
-    empresas:
-        (json['empresas'] as List)
-            .map(
-              (e) => (
-                id: e['id'] as String,
-                nombre: e['nombre'] as String,
-                rol: e['rol'] as String,
-              ),
-            )
-            .toList(),
-  );
+  factory UsuarioModel.fromJson(Map<String, dynamic> json) {
+    final superadmin = json['superadmin'] as bool? ?? false;
+    final empresasRaw = json['empresas'] as List<dynamic>? ?? [];
+    return UsuarioModel(
+      id: json['id'] as String,
+      email: json['email'] as String,
+      nombre: json['nombre'] as String,
+      rol: superadmin ? 'super_admin' : (empresasRaw.isNotEmpty ? empresasRaw.first['rol'] as String? ?? 'colaborador' : 'colaborador'),
+      activo: true,
+      superadmin: superadmin,
+      empresas: empresasRaw.cast<Map<String, dynamic>>(),
+    );
+  }
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'email': email,
-    'nombre': nombre,
-    'rol': rol,
-    'activo': activo,
-  };
+        'id': id,
+        'email': email,
+        'nombre': nombre,
+        'rol': rol,
+        'activo': activo,
+        'superadmin': superadmin,
+        'empresas': empresas,
+      };
 
   UsuarioEntity toEntity() => UsuarioEntity(
-    id: id,
-    email: email,
-    nombre: nombre,
-    rol: rol,
-    activo: activo,
-    empresas: empresas,
-  );
+        id: id,
+        email: email,
+        nombre: nombre,
+        rol: rol,
+        activo: activo,
+      );
 }
 
 class LoginRequest {
@@ -74,7 +69,7 @@ class LoginResponse {
   const LoginResponse({required this.token, required this.usuario});
 
   factory LoginResponse.fromJson(Map<String, dynamic> json) => LoginResponse(
-    token: json['token'] as String,
-    usuario: UsuarioModel.fromJson(json['usuario'] as Map<String, dynamic>),
-  );
+        token: json['token'] as String,
+        usuario: UsuarioModel.fromJson(json['usuario'] as Map<String, dynamic>),
+      );
 }

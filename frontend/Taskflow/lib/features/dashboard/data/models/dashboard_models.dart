@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:taskflow_front/core/models/entidades.dart';
 
 class TableroModel {
@@ -5,43 +6,36 @@ class TableroModel {
   final String nombre;
   final String descripcion;
   final String empresaId;
-  final String propietarioId;
-  final DateTime creadoEn;
-  final DateTime actualizadoEn;
+  final List<EstadoModel> estados;
 
   const TableroModel({
     required this.id,
     required this.nombre,
     required this.descripcion,
     required this.empresaId,
-    required this.propietarioId,
-    required this.creadoEn,
-    required this.actualizadoEn,
+    this.estados = const [],
   });
 
-  factory TableroModel.fromJson(Map<String, dynamic> json) => TableroModel(
-    id: json['id'] as String,
-    nombre: json['nombre'] as String,
-    descripcion: json['descripcion'] as String? ?? '',
-    empresaId: json['empresa_id'] as String? ?? '',
-    propietarioId: json['propietario_id'] as String? ?? '',
-    creadoEn: DateTime.parse(
-      json['creado_en'] as String? ?? DateTime.now().toIso8601String(),
-    ),
-    actualizadoEn: DateTime.parse(
-      json['actualizado_en'] as String? ?? DateTime.now().toIso8601String(),
-    ),
-  );
+  factory TableroModel.fromJson(Map<String, dynamic> json) {
+    final estadosRaw = json['estados'] as List<dynamic>? ?? [];
+    return TableroModel(
+      id: json['id'] as String,
+      nombre: json['nombre'] as String,
+      descripcion: json['descripcion'] as String? ?? '',
+      empresaId: json['empresa_id'] as String? ?? '',
+      estados: estadosRaw.map((e) => EstadoModel.fromJson(e as Map<String, dynamic>)).toList(),
+    );
+  }
 
   TableroEntity toEntity() => TableroEntity(
-    id: id,
-    nombre: nombre,
-    descripcion: descripcion,
-    empresaId: empresaId,
-    propietarioId: propietarioId,
-    creadoEn: creadoEn,
-    actualizadoEn: actualizadoEn,
-  );
+        id: id,
+        nombre: nombre,
+        descripcion: descripcion,
+        empresaId: empresaId,
+        propietarioId: '',
+        creadoEn: DateTime.now(),
+        actualizadoEn: DateTime.now(),
+      );
 }
 
 class EstadoModel {
@@ -62,38 +56,33 @@ class EstadoModel {
   });
 
   factory EstadoModel.fromJson(Map<String, dynamic> json) => EstadoModel(
-    id: json['id'] as String,
-    nombre: json['nombre'] as String,
-    tipo: json['tipo'] as String,
-    tableroId: json['tablero_id'] as String,
-    orden: json['orden'] as int? ?? 0,
-    color: json['color'] as String?,
-  );
+        id: json['id'] as String,
+        nombre: json['nombre'] as String,
+        tipo: json['tipo'] as String,
+        tableroId: json['tablero_id'] as String,
+        orden: json['orden'] as int? ?? 0,
+        color: json['color'] as String?,
+      );
 
   EstadoEntity toEntity() => EstadoEntity(
-    id: id,
-    nombre: nombre,
-    tipo: tipo,
-    tableroId: tableroId,
-    orden: orden,
-    color: color,
-  );
+        id: id,
+        nombre: nombre,
+        tipo: tipo,
+        tableroId: tableroId,
+        orden: orden,
+        color: color,
+      );
 }
 
 class TareaModel {
   final String id;
   final String tableroId;
   final String estadoId;
-  final String? sprintId;
-  final String? padreId;
   final String titulo;
   final String? descripcion;
-  final int prioridad;
+  final String prioridad;
   final DateTime? fechaInicio;
   final DateTime? fechaLimite;
-  final bool suspendida;
-  final int minutosSuspendidaTotal;
-  final Map<String, dynamic> camposPersonalizados;
   final DateTime creadoEn;
   final DateTime actualizadoEn;
 
@@ -101,71 +90,56 @@ class TareaModel {
     required this.id,
     required this.tableroId,
     required this.estadoId,
-    this.sprintId,
-    this.padreId,
     required this.titulo,
     this.descripcion,
     required this.prioridad,
     this.fechaInicio,
     this.fechaLimite,
-    required this.suspendida,
-    required this.minutosSuspendidaTotal,
-    required this.camposPersonalizados,
     required this.creadoEn,
     required this.actualizadoEn,
   });
 
   factory TareaModel.fromJson(Map<String, dynamic> json) => TareaModel(
-    id: json['id'] as String,
-    tableroId: json['tablero_id'] as String,
-    estadoId: json['estado_id'] as String,
-    sprintId: json['sprint_id'] as String?,
-    padreId: json['padre_id'] as String?,
-    titulo: json['titulo'] as String,
-    descripcion: json['descripcion'] as String?,
-    prioridad: switch (json['prioridad']) {
-      'LOW' => 1,
-      'MEDIUM' => 2,
-      'HIGH' => 3,
-      'URGENT' => 4,
-      int priority => priority,
-      _ => 2,
-    },
-    fechaInicio:
-        json['fecha_inicio'] != null
-            ? DateTime.parse(json['fecha_inicio'])
-            : null,
-    fechaLimite:
-        json['fecha_limite'] != null
-            ? DateTime.parse(json['fecha_limite'])
-            : null,
-    suspendida: json['suspendida'] as bool? ?? false,
-    minutosSuspendidaTotal: json['minutos_suspendida_total'] as int? ?? 0,
-    camposPersonalizados:
-        (json['campos_personalizados'] as Map<String, dynamic>? ?? {}),
-    creadoEn: DateTime.parse(
-      json['creado_en'] as String? ?? DateTime.now().toIso8601String(),
-    ),
-    actualizadoEn: DateTime.parse(
-      json['actualizado_en'] as String? ?? DateTime.now().toIso8601String(),
-    ),
-  );
+        id: json['id'] as String,
+        tableroId: json['tablero_id'] as String,
+        estadoId: json['estado_id'] as String,
+        titulo: json['titulo'] as String,
+        descripcion: json['descripcion'] as String?,
+        prioridad: json['prioridad'] as String? ?? 'MEDIUM',
+        fechaInicio: json['fecha_inicio'] != null ? DateTime.parse(json['fecha_inicio']) : null,
+        fechaLimite: json['fecha_limite'] != null ? DateTime.parse(json['fecha_limite']) : null,
+        creadoEn: DateTime.parse(json['creado_en'] as String? ?? DateTime.now().toIso8601String()),
+        actualizadoEn: DateTime.parse(json['actualizado_en'] as String? ?? DateTime.now().toIso8601String()),
+      );
 
   TareaEntity toEntity() => TareaEntity(
-    id: id,
-    tableroId: tableroId,
-    estadoId: estadoId,
-    sprintId: sprintId,
-    padreId: padreId,
-    titulo: titulo,
-    descripcion: descripcion,
-    prioridad: prioridad,
-    fechaInicio: fechaInicio,
-    fechaLimite: fechaLimite,
-    suspendida: suspendida,
-    minutosSuspendidaTotal: minutosSuspendidaTotal,
-    camposPersonalizados: camposPersonalizados,
-    creadoEn: creadoEn,
-    actualizadoEn: actualizadoEn,
-  );
+        id: id,
+        tableroId: tableroId,
+        estadoId: estadoId,
+        titulo: titulo,
+        descripcion: descripcion,
+        prioridad: _prioridadToInt(prioridad),
+        fechaInicio: fechaInicio,
+        fechaLimite: fechaLimite,
+        suspendida: false,
+        minutosSuspendidaTotal: 0,
+        camposPersonalizados: {},
+        creadoEn: creadoEn,
+        actualizadoEn: actualizadoEn,
+      );
+}
+
+int _prioridadToInt(String p) {
+  switch (p) {
+    case 'LOW':
+      return 1;
+    case 'MEDIUM':
+      return 2;
+    case 'HIGH':
+      return 3;
+    case 'URGENT':
+      return 4;
+    default:
+      return 2;
+  }
 }

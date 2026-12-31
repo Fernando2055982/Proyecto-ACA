@@ -1,12 +1,18 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:taskflow_front/core/models/entidades.dart';
 import 'package:taskflow_front/core/models/respuesta.dart';
 import 'package:taskflow_front/features/auth/data/datasources/auth_remote_datasource.dart';
+import 'package:taskflow_front/features/auth/data/models/auth_models.dart';
 import 'package:taskflow_front/features/auth/domain/repositories/auth_repository.dart';
 
 class AuthRepositoryImpl implements AuthRepository {
-  AuthRepositoryImpl({required this.remote});
-
   final AuthRemoteDataSource remote;
+  final FlutterSecureStorage storage;
+  
+  // Store empresas from last login
+  List<Map<String, dynamic>> empresas = [];
+
+  AuthRepositoryImpl({required this.remote, required this.storage});
 
   @override
   Future<ApiResponse<UsuarioEntity>> login(
@@ -16,7 +22,10 @@ class AuthRepositoryImpl implements AuthRepository {
     try {
       final response = await remote.login(email, password);
       await remote.saveToken(response.token);
+      empresas = response.usuario.empresas;
       return ApiResponse.ok(response.usuario.toEntity());
+    } on AppException catch (e) {
+      return ApiResponse.error(e.message);
     } catch (e) {
       return ApiResponse.error(e.toString());
     }
@@ -24,24 +33,26 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<ApiResponse<void>> logout() async {
-    try {
-      if (await getToken() != null) await remote.logout();
-      return ApiResponse.ok(null);
-    } finally {
-      await remote.deleteToken();
+    final token = await getToken();
+    if (token != null) {
+      try {
+        await remote.logout(token);
+      } catch (_) {}
     }
+    await remote.deleteToken();
+    return ApiResponse.ok(null);
   }
 
   @override
   Future<ApiResponse<UsuarioEntity?>> getSession() async {
-    if (await getToken() == null) return ApiResponse.ok(null);
+    final token = await getToken();
+    if (token == null) return ApiResponse.ok(null);
     try {
-      final usuario = await remote.me();
+      final usuario = await remote.me(token);
       return ApiResponse.ok(usuario.toEntity());
-    } on AppException catch (e) {
-      if (e.statusCode == 401 || e.statusCode == 403)
-        await remote.deleteToken();
-      return ApiResponse.error(e.message);
+    } catch (e) {
+      await remote.deleteToken();
+      return ApiResponse.error(e.toString());
     }
   }
 

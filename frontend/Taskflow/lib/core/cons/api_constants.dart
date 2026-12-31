@@ -1,9 +1,9 @@
 class ApiConstants {
   ApiConstants._();
 
-  static const String loginEndpoint = '/auth/login';
-  static const String meEndpoint = '/auth/me';
-  static const String logoutEndpoint = '/auth/logout';
+  static const String loginEndpoint = '/login';
+  static const String meEndpoint = '/me';
+  static const String logoutEndpoint = '/logout';
 
   static const String contentTypeJson = 'application/json';
   static const String headerAuthorization = 'Authorization';

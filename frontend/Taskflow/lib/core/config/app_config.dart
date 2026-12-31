@@ -7,10 +7,8 @@ class AppConfig {
   static const String appVersion = AppConstants.appVersion;
 
   static String get apiBaseUrl {
-    return const String.fromEnvironment(
-      'API_BASE_URL',
-      defaultValue: 'http://127.0.0.1:8010/api',
-    );
+    return const String.fromEnvironment('API_BASE_URL',
+        defaultValue: 'http://146.190.62.154/api');
   }
 
   static Duration get requestTimeout => const Duration(seconds: 30);

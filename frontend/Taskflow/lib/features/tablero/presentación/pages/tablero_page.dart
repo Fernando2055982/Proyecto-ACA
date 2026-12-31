@@ -1,229 +1,269 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import 'package:taskflow_front/core/api/taskflow_api.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:taskflow_front/core/models/entidades.dart';
+import 'package:taskflow_front/core/models/respuesta.dart';
 import 'package:taskflow_front/features/auth/presentación/providers/auth_provider.dart';
+import 'package:taskflow_front/features/dashboard/data/datasources/tablero_remote_datasource.dart';
+import 'package:taskflow_front/features/dashboard/data/models/dashboard_models.dart';
+import 'package:provider/provider.dart';
 
 class TableroPage extends StatefulWidget {
-  const TableroPage({super.key, required this.tableroId});
-
   final String tableroId;
+
+  const TableroPage({super.key, required this.tableroId});
 
   @override
   State<TableroPage> createState() => _TableroPageState();
 }
 
 class _TableroPageState extends State<TableroPage> {
-  late final TaskFlowApi api = context.read<TaskFlowApi>();
-  late Future<({Json board, List<Json> tasks})> data = _load();
-  bool saving = false;
+  final _remote = TableroRemoteDataSource(
+    client: http.Client(),
+    storage: const FlutterSecureStorage(),
+  );
 
-  Future<({Json board, List<Json> tasks})> _load() async {
-    final results = await Future.wait([
-      api.list('/tableros'),
-      api.list(
-        '/tareas',
-        query: {'tablero_id': widget.tableroId, 'por_pagina': '100'},
-      ),
-    ]);
-    return (
-      board: results[0].firstWhere((b) => b['id'] == widget.tableroId),
-      tasks: results[1],
-    );
+  List<EstadoEntity> _estados = [];
+  List<TareaEntity> _tareas = [];
+  String _tableroNombre = '';
+  bool _cargando = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
   }
 
-  void _reload() {
-    final refreshedData = _load();
+  Future<void> _cargar() async {
     setState(() {
-      data = refreshedData;
+      _cargando = true;
+      _error = null;
     });
-  }
-
-  Future<void> _save(String path, String method, [Json? body]) async {
-    if (saving) return;
-    setState(() => saving = true);
     try {
-      await api.request(path, method: method, body: body);
-      if (mounted) _reload();
+      // Get boards to find this tablero's estados
+      final boards = await _remote.listar();
+      final board = boards.firstWhere((b) => b.id == widget.tableroId, orElse: () => boards.first);
+      _tableroNombre = board.nombre;
+
+      // Get tasks for this tablero
+      final tareas = await _remote.tareas(widget.tableroId);
+
+      setState(() {
+        _estados = board.estados.map((e) => e.toEntity()).toList();
+        _tareas = tareas.map((t) => t.toEntity()).toList();
+        _cargando = false;
+      });
     } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
-  }
-
-  Future<String?> _ask(
-    String label, {
-    String initial = '',
-    int maxLength = 500,
-  }) async {
-    var value = initial;
-    final form = GlobalKey<FormState>();
-    return showDialog<String>(
-      context: context,
-      builder:
-          (dialog) => AlertDialog(
-            title: Text(label),
-            content: Form(
-              key: form,
-              child: TextFormField(
-                initialValue: initial,
-                autofocus: true,
-                maxLength: maxLength,
-                decoration: InputDecoration(labelText: label),
-                onChanged: (text) => value = text,
-                validator:
-                    (text) =>
-                        (text ?? '').trim().isEmpty ? 'Escribe un valor' : null,
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialog),
-                child: const Text('Cancelar'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  if (form.currentState!.validate())
-                    Navigator.pop(dialog, value.trim());
-                },
-                child: const Text('Guardar'),
-              ),
-            ],
-          ),
-    );
-  }
-
-  Future<void> _create() async {
-    final title = await _ask('Título de la tarea');
-    if (title != null && mounted) {
-      await _save('/tareas', 'POST', {
-        'tablero_id': widget.tableroId,
-        'titulo': title,
+      setState(() {
+        _error = e.toString();
+        _cargando = false;
       });
     }
   }
 
-  static const transitions = {
-    'TODO': ['DOING'],
-    'DOING': ['TODO', 'CUSTOM'],
-    'CUSTOM': ['DOING', 'DONE'],
-  };
-
-  Widget _task(Json task, Json current, List<Json> states, bool admin) {
-    final allowed = transitions[current['tipo']] ?? [];
-    final options = states.where(
-      (s) => allowed.contains(s['tipo']) && (admin || s['tipo'] != 'DONE'),
-    );
-    final path = "/tareas/${task['id']}";
-    return Card(
-      child: ListTile(
-        title: Text(task['titulo'] as String),
-        subtitle: Text('Prioridad ${task['prioridad']}'),
-        trailing: PopupMenuButton<String>(
-          enabled: !saving,
-          tooltip: 'Acciones de la tarea',
-          onSelected: (value) async {
-            if (value == 'comment') {
-              final text = await _ask('Comentario', maxLength: 4000);
-              if (mounted && text != null)
-                await _save('$path/comentarios', 'POST', {'texto': text});
-            } else if (value == 'edit') {
-              final title = await _ask(
-                'Editar título',
-                initial: task['titulo'] as String,
-              );
-              if (mounted && title != null)
-                await _save(path, 'PATCH', {'titulo': title});
-            } else if (value == 'archive') {
-              await _save(path, 'DELETE');
-            } else {
-              await _save('$path/estado', 'PATCH', {'estado_id': value});
-            }
-          },
-          itemBuilder:
-              (_) => [
-                for (final state in options)
-                  PopupMenuItem(
-                    value: state['id'] as String,
-                    child: Text('Mover a ${state['nombre']}'),
-                  ),
-                const PopupMenuItem(value: 'comment', child: Text('Comentar')),
-                if (admin)
-                  const PopupMenuItem(
-                    value: 'edit',
-                    child: Text('Editar título'),
-                  ),
-                if (admin && current['tipo'] != 'ARCHIVED')
-                  const PopupMenuItem(
-                    value: 'archive',
-                    child: Text('Archivar'),
-                  ),
-              ],
-        ),
-      ),
-    );
+  List<TareaEntity> _tareasPorEstado(String estadoId) {
+    return _tareas.where((t) => t.estadoId == estadoId).toList();
   }
 
   @override
   Widget build(BuildContext context) {
-    final admin = context.watch<AuthProvider>().rolEmpresa == 'ADMIN_EMPRESA';
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Tablero Kanban'),
+        title: Text(_tableroNombre.isNotEmpty ? _tableroNombre : 'Tablero Kanban'),
         actions: [
-          IconButton(
-            tooltip: 'Actualizar tablero',
-            onPressed: saving ? null : _reload,
-            icon: const Icon(Icons.refresh),
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _cargar),
+        ],
+      ),
+      body: _cargando
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(_error!, style: const TextStyle(color: Color(0xFFEF4444))),
+                      const SizedBox(height: 16),
+                      ElevatedButton(onPressed: _cargar, child: const Text('Reintentar')),
+                    ],
+                  ),
+                )
+              : _estados.isEmpty
+                  ? const Center(child: Text('Sin estados', style: TextStyle(color: Color(0xFF94A3B8))))
+                  : ListView.builder(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.all(16),
+                      itemCount: _estados.length,
+                      itemBuilder: (_, i) {
+                        final estado = _estados[i];
+                        final tareas = _tareasPorEstado(estado.id);
+                        return _KanbanColumn(estado: estado, tareas: tareas);
+                      },
+                    ),
+    );
+  }
+}
+
+class _KanbanColumn extends StatelessWidget {
+  final EstadoEntity estado;
+  final List<TareaEntity> tareas;
+
+  const _KanbanColumn({required this.estado, required this.tareas});
+
+  Color _colorForTipo(String tipo) {
+    switch (tipo) {
+      case 'TODO':
+        return const Color(0xFF6B7280);
+      case 'DOING':
+        return const Color(0xFF6366F1);
+      case 'PAUSED':
+        return const Color(0xFFF59E0B);
+      case 'DONE':
+        return const Color(0xFF10B981);
+      case 'ARCHIVED':
+        return const Color(0xFF4B5563);
+      default:
+        return const Color(0xFF8B5CF6);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 300,
+      margin: const EdgeInsets.only(right: 16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E293B),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: _colorForTipo(estado.tipo).withValues(alpha: 0.15),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 12,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: _colorForTipo(estado.tipo),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    estado.nombre,
+                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0F172A),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '${tareas.length}',
+                    style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.all(8),
+              itemCount: tareas.length,
+              itemBuilder: (_, i) {
+                final t = tareas[i];
+                return _TareaCard(tarea: t);
+              },
+            ),
           ),
         ],
       ),
-      body: FutureBuilder(
-        future: data,
-        builder: (context, snapshot) {
-          if (snapshot.hasError)
-            return Center(
-              child: Text('No se pudo cargar el tablero. ${snapshot.error}'),
-            );
-          if (!snapshot.hasData ||
-              snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final result = snapshot.data!;
-          final states = (result.board['estados'] as List).cast<Json>();
-          return ListView(
-            padding: const EdgeInsets.all(24),
-            children: [
-              Text(
-                result.board['nombre'] as String,
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              for (final state in states) ...[
-                const SizedBox(height: 16),
-                Text(
-                  state['nombre'] as String,
-                  style: Theme.of(context).textTheme.titleMedium,
+    );
+  }
+}
+
+class _TareaCard extends StatelessWidget {
+  final TareaEntity tarea;
+
+  const _TareaCard({required this.tarea});
+
+  Color _prioridadColor(int p) {
+    switch (p) {
+      case 4:
+        return const Color(0xFFDC2626);
+      case 3:
+        return const Color(0xFFEF4444);
+      case 2:
+        return const Color(0xFFF59E0B);
+      default:
+        return const Color(0xFF10B981);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: const Color(0xFF0F172A),
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: _prioridadColor(tarea.prioridad),
+                    shape: BoxShape.circle,
+                  ),
                 ),
-                for (final task in result.tasks.where(
-                  (t) => t['estado_id'] == state['id'],
-                ))
-                  _task(task, state, states, admin),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    tarea.titulo,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                  ),
+                ),
               ],
+            ),
+            if (tarea.descripcion != null && tarea.descripcion!.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                tarea.descripcion!,
+                style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
             ],
-          );
-        },
+            if (tarea.fechaLimite != null) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(Icons.calendar_today, size: 12, color: Color(0xFF64748B)),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${tarea.fechaLimite!.day}/${tarea.fechaLimite!.month}/${tarea.fechaLimite!.year}',
+                    style: const TextStyle(color: Color(0xFF64748B), fontSize: 11),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
       ),
-      floatingActionButton:
-          admin
-              ? FloatingActionButton.extended(
-                onPressed: saving ? null : _create,
-                label: const Text('Nueva tarea'),
-                icon: const Icon(Icons.add),
-              )
-              : null,
     );
   }
 }

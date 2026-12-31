@@ -1,37 +1,61 @@
-import 'package:taskflow_front/core/api/taskflow_api.dart';
+import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:taskflow_front/core/config/app_config.dart';
+import 'package:taskflow_front/core/cons/api_constants.dart';
 import 'package:taskflow_front/core/models/respuesta.dart';
 import 'package:taskflow_front/features/dashboard/data/models/dashboard_models.dart';
 
+// Global empresa ID for X-Empresa-Id header
+class EmpresaContext {
+  static String? empresaId;
+}
+
 class TableroRemoteDataSource {
-  TableroRemoteDataSource(this.api);
+  final http.Client client;
+  final FlutterSecureStorage storage;
 
-  final TaskFlowApi api;
+  TableroRemoteDataSource({required this.client, required this.storage});
 
-  Future<List<TableroModel>> listar() async =>
-      (await api.list('/tableros')).map(TableroModel.fromJson).toList();
+  Future<String?> _token() => storage.read(key: 'auth_token');
 
-  Future<Json> _tablero(String id) async {
-    final boards = await api.list('/tableros');
-    for (final board in boards) {
-      if (board['id'] == id) return board;
+  Future<Map<String, String>> _headers() async {
+    final token = await _token();
+    return {
+      if (token != null) ApiConstants.headerAuthorization: '${ApiConstants.bearerPrefix} $token',
+      ApiConstants.headerContentType: ApiConstants.contentTypeJson,
+      if (EmpresaContext.empresaId != null) 'X-Empresa-Id': EmpresaContext.empresaId!,
+    };
+  }
+
+  Future<List<TableroModel>> listar() async {
+    final response = await client
+        .get(Uri.parse('${AppConfig.apiBaseUrl}/tableros'), headers: await _headers())
+        .timeout(AppConfig.requestTimeout);
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final data = body['data'] as Map<String, dynamic>;
+      final items = data['data'] as List<dynamic>? ?? [];
+      return items.map((e) => TableroModel.fromJson(e as Map<String, dynamic>)).toList();
     }
-    throw AppException('Tablero no encontrado.', 404);
+    throw AppException('Error al listar tableros', response.statusCode);
   }
 
-  Future<TableroModel> obtener(String id) async =>
-      TableroModel.fromJson(await _tablero(id));
+  Future<List<TareaModel>> tareas(String tableroId) async {
+    final response = await client
+        .get(
+          Uri.parse('${AppConfig.apiBaseUrl}/tareas?tablero_id=$tableroId'),
+          headers: await _headers(),
+        )
+        .timeout(AppConfig.requestTimeout);
 
-  Future<List<EstadoModel>> estados(String tableroId) async {
-    final board = await _tablero(tableroId);
-    return (board['estados'] as List)
-        .cast<Json>()
-        .map(EstadoModel.fromJson)
-        .toList();
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final data = body['data'] as Map<String, dynamic>;
+      final items = data['data'] as List<dynamic>? ?? [];
+      return items.map((e) => TareaModel.fromJson(e as Map<String, dynamic>)).toList();
+    }
+    throw AppException('Error al obtener tareas', response.statusCode);
   }
-
-  Future<List<TareaModel>> tareas(String tableroId) async =>
-      (await api.list(
-        '/tareas',
-        query: {'tablero_id': tableroId, 'por_pagina': '100'},
-      )).map(TareaModel.fromJson).toList();
 }
